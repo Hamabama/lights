@@ -33,8 +33,10 @@ Controls:
   - **Animations** (native `E1 01` lamp animations, verified on this device):
     *Christmas* (Streamer), *Party* (Streamer), *Fireworks*, *Northern Lights*
     (Meteor), *Twinkle* (Twinkling stars), *Candy Cane* (Chase), *Rainbow Flow*
-    (Running water), *Breathe*. Includes a **Speed** slider (1–100%) that resends the
-    active animation at the new speed.
+    (Running water), *Breathe*, plus custom-authored palettes: *Fire & Ice*
+    (Streamer), *Sunset* (Wave), *Galaxy* (Meteor), *Snowfall* (Twinkling stars).
+    Includes a **Speed** slider (1–100%) that resends the active animation at the
+    new speed.
   Selecting any effect turns the lights on. Brightness changes resend the active
   animation/pattern at the new level; speed applies only to animations.
 

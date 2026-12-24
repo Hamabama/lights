@@ -214,6 +214,40 @@ let animations: [AnimationPreset] = [
                     colors: [HSVColor(hue: 136, sat: 100, value: 100),
                              HSVColor(hue: 175, sat: 100, value: 80),
                              HSVColor(hue: 61, sat: 96, value: 100)]),
+    // Custom palettes authored for these lights (motion models: 3 streamer, 1 wave,
+    // 2 meteor, 12 twinkling stars with modelExpand=1).
+    AnimationPreset(id: "fireice", name: "Fire & Ice", icon: "thermometer.sun.fill",
+                    tint: Color(red: 0.45, green: 0.75, blue: 1.0),
+                    model: 3, modelExpand: 0, direction: 1, density: 100,
+                    colors: [HSVColor(hue: 205, sat: 100, value: 100),
+                             HSVColor(hue: 190, sat: 70, value: 100),
+                             HSVColor(hue: 0, sat: 0, value: 100),
+                             HSVColor(hue: 35, sat: 100, value: 100),
+                             HSVColor(hue: 10, sat: 100, value: 100)]),
+    AnimationPreset(id: "sunset", name: "Sunset", icon: "sunset.fill",
+                    tint: Color(red: 1.0, green: 0.45, blue: 0.45),
+                    model: 1, modelExpand: 0, direction: 1, density: 100,
+                    colors: [HSVColor(hue: 280, sat: 100, value: 100),
+                             HSVColor(hue: 320, sat: 90, value: 100),
+                             HSVColor(hue: 15, sat: 100, value: 100),
+                             HSVColor(hue: 42, sat: 100, value: 100)]),
+    AnimationPreset(id: "galaxy", name: "Galaxy", icon: "moon.stars.fill",
+                    tint: Color(red: 0.65, green: 0.5, blue: 1.0),
+                    model: 2, modelExpand: 0, direction: 1, density: 100,
+                    colors: [HSVColor(hue: 250, sat: 100, value: 100),
+                             HSVColor(hue: 285, sat: 85, value: 100),
+                             HSVColor(hue: 320, sat: 70, value: 100),
+                             HSVColor(hue: 210, sat: 25, value: 100)]),
+    AnimationPreset(id: "snowfall", name: "Snowfall", icon: "cloud.snow.fill",
+                    tint: Color(red: 0.7, green: 0.88, blue: 1.0),
+                    model: 12, modelExpand: 1, direction: 1, density: 100,
+                    colors: [HSVColor(hue: 210, sat: 20, value: 100),
+                             HSVColor(hue: 0, sat: 0, value: 100),
+                             HSVColor(hue: 0, sat: 0, value: 0),
+                             HSVColor(hue: 210, sat: 20, value: 100),
+                             HSVColor(hue: 0, sat: 0, value: 0),
+                             HSVColor(hue: 0, sat: 0, value: 100),
+                             HSVColor(hue: 0, sat: 0, value: 0)]),
 ]
 
 // MARK: - Protocol builders
@@ -583,7 +617,7 @@ final class LightController: NSObject, ObservableObject, CBCentralManagerDelegat
         let candidates = animations.filter { $0.model == model }
         return candidates.first { anim in
             guard let first = anim.colors.first else { return false }
-            return first.hue == hue && first.sat == sat
+            return abs(first.hue - hue) <= 3 && abs(first.sat - sat) <= 2
         } ?? candidates.first
     }
 
@@ -1104,7 +1138,7 @@ struct ContentView: View {
                     }
                 }
             }
-            .frame(minHeight: 224, alignment: .topLeading)
+            .frame(minHeight: 308, alignment: .topLeading)
         }
         .card()
         .disabled(vm.status != .connected)
