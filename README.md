@@ -1,0 +1,166 @@
+# Lights — Bluetooth LE control for `IOTBT3FA`
+
+Native Swift/CoreBluetooth tools to control the Christmas lights (`IOTBT3FA`) from this Mac.
+
+Two front ends share the same verified protocol:
+
+- **`LightsControl.app`** — SwiftUI control panel (power, brightness slider, color picker/swatches, scenarios)
+- **`Lights.app`** — command-line tool (`state`, `on`, `off`, `rgb`, `color`, `white`, `raw`, `scan`)
+
+## GUI app — LightsControl.app
+
+```bash
+cd /Users/hamabama/Desktop/projects/vps/lights
+open LightsControl.app          # or: open -n LightsControl.app
+```
+
+The app auto-connects to `IOTBT3FA` on launch (status pill in the header shows
+Searching / Connecting / Connected, with a retry button if it drops) and keeps the
+state in sync with periodic `EA 81 8A 8B` queries.
+
+Controls:
+- **Power card** — click the card to switch the lights on/off.
+- **Brightness** — slider 1–100%. The level is kept across every mode: switching
+  scenarios, animations, colors or power cycles never resets it, and it is applied
+  to whichever effect is active (static patterns and animations alike). For native
+  animations it is remembered locally (the lamp does not report animation brightness
+  in its state), so the last slider value is restored on the next app launch.
+- **Color** — system color picker plus 10 swatches (8 colors, warm white, cool white).
+  Choosing a swatch turns the lights on if they are off.
+- **Effects** — two tabs:
+  - **Scenarios** (static): *Red & Green* (alternating across the 20 segments),
+    *Rainbow*, *Warm White*, *Cool White*, *Ocean*, *Candle*.
+  - **Animations** (native `E1 01` lamp animations, verified on this device):
+    *Christmas* (Streamer), *Party* (Streamer), *Fireworks*, *Northern Lights*
+    (Meteor), *Twinkle* (Twinkling stars), *Candy Cane* (Chase), *Rainbow Flow*
+    (Running water), *Breathe*. Includes a **Speed** slider (1–100%) that resends the
+    active animation at the new speed.
+  Selecting any effect turns the lights on. Brightness changes resend the active
+  animation/pattern at the new level; speed applies only to animations.
+
+Notes:
+- Keep only one controller connected at a time. Quit the GUI app before running CLI
+  commands from `Lights.app` (the lamp accepts a single BLE connection).
+- Debug log: `/tmp/LightsControl.log` (connection events and TX frames).
+Python `bleak` is not usable here (system Python 3.9.6, pyobjc won't build), so `lights.swift`
+talks to CoreBluetooth directly inside a signed `Lights.app` bundle (Bluetooth TCC permission
+requires a real app bundle launched with `open`, not a bare executable).
+
+## Device
+
+- Name: `IOTBT3FA`
+- CoreBluetooth peripheral UUID: `2F5E43C7-2394-5F08-F9E5-443CBF82A1C5`
+- Surplife product ID `173` (`0xAD`), segment-family IOTBT controller (20 LEDs)
+- GATT: service `FFFF` — `FF01` write/writeNR (commands), `FF02` notify (state); `FE00` has `FF11`/`FF22` (unused)
+- Only one BLE connection at a time; run commands sequentially.
+
+## Usage
+
+Always launch via the app bundle and wait for it to exit:
+
+```bash
+cd /Users/hamabama/Desktop/projects/vps/lights
+
+# Read current state (power, mode, hue, sat, brightness, white, LEDs)
+rm -f /tmp/lights.out && open -n -W Lights.app --args state --out /tmp/lights.out && cat /tmp/lights.out
+
+# Power
+open -n -W Lights.app --args on
+open -n -W Lights.app --args off
+
+# RGB color, optional brightness 0-100 (default 100)
+open -n -W Lights.app --args rgb 255 100 0 80
+
+# HSV color: hue 0-359, saturation 0-100, brightness 0-100
+open -n -W Lights.app --args color 120 100 50
+
+# White / CCT mode: brightness 0-100
+open -n -W Lights.app --args white 70
+
+# Optional: number of segments in the E1 03 color frame (default 20; use --segments N)
+open -n -W Lights.app --args --segments 10 color 0 100 100
+
+# Raw payload probe (family 0x0a by default; --family 0x0b, --bias N available)
+open -n -W Lights.app --args raw 818a8b96 --family 0x0a
+open -n -W Lights.app --args raw e1030014000014a13c6432... --family 0x0a
+
+# Scan nearby BLE devices for 10s
+open -n -W Lights.app --args scan 10 --out /tmp/scan.out
+```
+
+Every command writes diagnostic lines (frames, RX, decoded `STATE`) to the `--out` file
+(default `/tmp/lights.out`) and to stdout.
+
+Notes:
+- `color`/`rgb`/`white`/`on`/`off` automatically append a state query after the write.
+- The state notification received first may reflect the state from *before* the write
+  (the query can be answered while the device is still applying a command). If you need
+  certainty, run `state` again after the command completes.
+- `rgb` converts RGB to HSV in Swift (hue in degrees, sat 0-100) and sends the same
+  `E1 03` segment frame as `color`.
+
+## Rebuild
+
+After editing `lights.swift` (CLI):
+
+```bash
+./build-cli.sh
+```
+
+After editing `LightsUI.swift` (GUI):
+
+```bash
+./build-ui.sh
+```
+
+Both scripts run `swiftc` with the needed frameworks (`-framework CoreBluetooth
+-framework Foundation` for the CLI; `-framework SwiftUI -framework AppKit
+-framework CoreBluetooth -framework Combine` with `-parse-as-library -swift-version 5`
+for the GUI) and then ad-hoc sign the binary and the app bundle.
+
+(`swiftc` prints harmless "will never be executed" warnings about the `Never`-returning
+`finish()` in `lights.swift`; only actual `error:` lines matter.)
+
+Bundle layout: `Lights.app/Contents/Info.plist` (bundle id `local.lights.ctl`,
+`NSBluetoothAlwaysUsageDescription` set), `Lights.app/Contents/MacOS/lights`.
+The root `Info.plist` belongs to the earlier scanning bundle.
+
+## Protocol summary (as verified on this device)
+
+Frames written to `FF01` without response:
+
+```
+00 <seq> 80 00 <declared_len BE16 = payload_len> <payload_len+1> <family> <payload>
+```
+
+`family=0x0A` is used for everything on this lamp (0x0B is ignored/does not apply).
+Responses on `FF02` wrap the state as inner payload after the 8-byte header:
+`EA 81 <addr?> 00 <product=AD> 0A <power 23/24> <mode> <sub> ...`
+State bytes: `[4]=product`, `[6]=power (0x23 on / 0x24 off)`, `[7]=mode`,
+`[11..12]` packed hue/sat (`(hue << 7) | sat`), `[13]=brightness 0-100`,
+`[15]=white brightness`, `[18]=LED count`.
+
+Commands:
+
+| Action | Payload |
+|---|---|
+| State query | `EA 81 8A 8B` |
+| Power on/off | `3B 23/24 00 00 00 00 00 00 00 00 00 00 00 <checksum>` (checksum = low byte of sum of first 13 bytes) |
+| Color (segment) | `E1 03 00 <n> 00 00 <n>` + `n × (A1 <(hue<<7|sat) hi> <lo> <brightness>)` (default `n=20`) |
+| White / CCT | `3B B1 00 00 00 <cct 0-100> <brightness> 00 00 1E 00 00 <checksum>` (switches state to mode `0x25`) |
+| Animation | `E1 01 00 <brightness> <model> <modelExpand> <direction> <density> <speed> 00 A1 00 00 00 <n> n × (A1 <(hue<<7\|sat) hi> <lo> <value>)` — native lamp animation; state then reports mode `0x25`, sub-mode = animation model, byte 9 = speed |
+
+Reference Python implementation and upstream docs are under `ref/`
+(`protocol.py`, `framing.py`, `client.py`, `curtain_c2.py`) and the cloned repo at
+`/tmp/surplife-repo` (upstream: `NathanBland/ha-surplife-ble`, `8none1/lednetwf_ble` protocol docs).
+
+## Files
+
+- `LightsUI.swift` — SwiftUI GUI controller source (`LightsControl.app`)
+- `LightsControl.app/` — built GUI app bundle (bundle id `local.lights.ctl`)
+- `lights.swift` — CLI controller source (`Lights.app`)
+- `Lights.app/` — built CLI bundle used for scripted commands
+- `build-ui.sh`, `build-cli.sh` — rebuild + re-sign scripts
+- `scan.swift`, `inspect.swift`, `LightsBLE.app`, `InspectBLE.app`, `scan` — earlier BLE scan/inspection artifacts (not needed for control)
+- `Info.plist` — original scan bundle plist
+- `ref/` — upstream protocol reference code
