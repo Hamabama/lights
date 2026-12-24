@@ -172,6 +172,7 @@ Reference Python implementation and upstream docs are under `ref/`
 
 - `LightsUI.swift` — SwiftUI GUI controller source (`LightsControl.app`)
 - `LightsControl.app/` — built GUI app bundle (bundle id `local.lights.ctl`)
+- `AppIcon.icns`, `assets/AppIcon-1024.png` — app icon (copied into the bundle by `build-ui.sh`)
 - `lights.swift` — CLI controller source (`Lights.app`)
 - `Lights.app/` — built CLI bundle used for scripted commands
 - `build-ui.sh`, `build-cli.sh` — rebuild + re-sign scripts
