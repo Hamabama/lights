@@ -4,7 +4,7 @@ Native Swift/CoreBluetooth tools to control the Christmas lights (`IOTBT3FA`) fr
 
 Two front ends share the same verified protocol:
 
-- **`LightsControl.app`** — SwiftUI control panel (power, brightness slider, color picker/swatches, scenarios)
+- **`LightsControl.app`** — SwiftUI control panel (power, brightness slider, color picker/swatches, scenarios, native animations, live software-rendered animations)
 - **`Lights.app`** — command-line tool (`state`, `on`, `off`, `rgb`, `color`, `white`, `raw`, `scan`)
 
 ## GUI app — LightsControl.app
@@ -22,23 +22,30 @@ Controls:
 - **Power card** — click the card to switch the lights on/off.
 - **Brightness** — slider 1–100%. The level is kept across every mode: switching
   scenarios, animations, colors or power cycles never resets it, and it is applied
-  to whichever effect is active (static patterns and animations alike). For native
-  animations it is remembered locally (the lamp does not report animation brightness
-  in its state), so the last slider value is restored on the next app launch.
+  to whichever effect is active (static patterns, native animations and live
+  animations alike). The slider is the local source of truth and is saved on this
+  Mac; the lamp's reported brightness is ignored after the first run because it is
+  stale/unreliable while patterns and animations are running.
 - **Color** — system color picker plus 10 swatches (8 colors, warm white, cool white).
   Choosing a swatch turns the lights on if they are off.
-- **Effects** — two tabs:
+- **Effects** — three tabs:
   - **Scenarios** (static): *Red & Green* (alternating across the 20 segments),
     *Rainbow*, *Warm White*, *Cool White*, *Ocean*, *Candle*.
-  - **Animations** (native `E1 01` lamp animations, verified on this device):
+  - **Native** (`E1 01` lamp animations, verified on this device):
     *Christmas* (Streamer), *Party* (Streamer), *Fireworks*, *Northern Lights*
     (Meteor), *Twinkle* (Twinkling stars), *Candy Cane* (Chase), *Rainbow Flow*
     (Running water), *Breathe*, plus custom-authored palettes: *Fire & Ice*
     (Streamer), *Sunset* (Wave), *Galaxy* (Meteor), *Snowfall* (Twinkling stars).
-    Includes a **Speed** slider (1–100%) that resends the active animation at the
-    new speed.
-  Selecting any effect turns the lights on. Brightness changes resend the active
-  animation/pattern at the new level; speed applies only to animations.
+    **Speed** (1–100%) resends the active native animation at the new speed.
+  - **Live FX** (software-rendered on this Mac and streamed to the lamp as `E1 03`
+    per-segment frames): *Rainbow Wave*, *Comet* (white-hot head with fading tail),
+    *Knight Rider* (red scanner bouncing), *Police* (red/blue strobe), *Twinkle*
+    (random sparkles), *Fire* (flickering warm fire), *Plasma* (flowing magenta/cyan
+    wave), *Theater Chase* (multi-color running chase). Frames refresh at roughly
+    4–11 fps depending on **Speed** (and speed also scales how fast the pattern
+    advances); brightness changes are picked up on the very next frame.
+  Selecting any effect turns the lights on. Switching to a scenario/color/native
+  animation stops the live stream (and pauses on power-off, resuming on power-on).
 
 Notes:
 - Keep only one controller connected at a time. Quit the GUI app before running CLI
@@ -148,7 +155,7 @@ Commands:
 |---|---|
 | State query | `EA 81 8A 8B` |
 | Power on/off | `3B 23/24 00 00 00 00 00 00 00 00 00 00 00 <checksum>` (checksum = low byte of sum of first 13 bytes) |
-| Color (segment) | `E1 03 00 <n> 00 00 <n>` + `n × (A1 <(hue<<7|sat) hi> <lo> <brightness>)` (default `n=20`) |
+| Color (segment) | `E1 03 00 <n> 00 00 <n>` + `n × (A1 <(hue<<7|sat) hi> <lo> <brightness>)` (default `n=20`; the per-record byte is per-segment brightness 0–100, scaled from the master slider — this is what the live animations vary for fades/off segments) |
 | White / CCT | `3B B1 00 00 00 <cct 0-100> <brightness> 00 00 1E 00 00 <checksum>` (switches state to mode `0x25`) |
 | Animation | `E1 01 00 <brightness> <model> <modelExpand> <direction> <density> <speed> 00 A1 00 00 00 <n> n × (A1 <(hue<<7\|sat) hi> <lo> <value>)` — native lamp animation; state then reports mode `0x25`, sub-mode = animation model, byte 9 = speed |
 

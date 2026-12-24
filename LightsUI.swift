@@ -71,6 +71,8 @@ func hsvFromColor(_ color: Color) -> (hue: Int, sat: Int) {
 struct SegmentColor {
     var hue: Int
     var sat: Int
+    /// Per-segment brightness 0-100, scaled by the master brightness when sent.
+    var value: Int = 100
 }
 
 struct Swatch: Identifiable {
@@ -250,6 +252,146 @@ let animations: [AnimationPreset] = [
                              HSVColor(hue: 0, sat: 0, value: 0)]),
 ]
 
+// MARK: - Software-rendered animations (streamed as E1 03 frames)
+
+struct SoftwareAnimation: Identifiable {
+    let id: String
+    let name: String
+    let icon: String
+    let tint: Color
+}
+
+let softwareAnimations: [SoftwareAnimation] = [
+    SoftwareAnimation(id: "rainbowwave", name: "Rainbow Wave", icon: "rainbow",
+                      tint: Color(red: 0.75, green: 0.45, blue: 1.0)),
+    SoftwareAnimation(id: "comet", name: "Comet", icon: "sparkle",
+                      tint: Color(red: 0.4, green: 0.85, blue: 1.0)),
+    SoftwareAnimation(id: "knight", name: "Knight Rider", icon: "bolt.fill",
+                      tint: Color(red: 1.0, green: 0.25, blue: 0.2)),
+    SoftwareAnimation(id: "police", name: "Police", icon: "light.beacon.max.fill",
+                      tint: Color(red: 0.95, green: 0.3, blue: 0.35)),
+    SoftwareAnimation(id: "twinkle", name: "Twinkle", icon: "star.fill",
+                      tint: Color(red: 1.0, green: 0.9, blue: 0.5)),
+    SoftwareAnimation(id: "fire", name: "Fire", icon: "flame.fill",
+                      tint: Color(red: 1.0, green: 0.55, blue: 0.15)),
+    SoftwareAnimation(id: "plasma", name: "Plasma", icon: "wand.and.stars",
+                      tint: Color(red: 0.85, green: 0.45, blue: 1.0)),
+    SoftwareAnimation(id: "chase", name: "Theater Chase", icon: "sparkles",
+                      tint: Color(red: 0.3, green: 0.9, blue: 0.55)),
+]
+
+/// Deterministic pseudo-random 0..<1 used by the flicker-based effects.
+func hash01(_ a: Int, _ b: Int) -> Double {
+    var x = UInt64(bitPattern: Int64(a &* 374761393 &+ b &* 668265263))
+    x = (x ^ (x >> 13)) &* 1274126177
+    x ^= x >> 16
+    return Double(x % 100003) / 100003.0
+}
+
+/// One frame of a software animation. `phase` loops 0..<1, `tick` counts frames.
+func renderSoftwareAnimation(_ id: String, phase: Double, tick: Int, count: Int) -> [SegmentColor] {
+    let n = max(1, count)
+    switch id {
+    case "rainbowwave":
+        return (0..<n).map { i in
+            let h = Int((Double(i) / Double(n) * 360.0 + phase * 360.0).rounded())
+            return SegmentColor(hue: ((h % 360) + 360) % 360, sat: 100, value: 100)
+        }
+
+    case "comet":
+        let head = phase * Double(n)
+        let tailLen = Double(n) * 0.55
+        return (0..<n).map { i in
+            var d = head - Double(i)
+            d = d - floor(d / Double(n)) * Double(n)   // 0..<n: distance behind the head
+            if d < 0.8 {
+                return SegmentColor(hue: 200, sat: 10, value: 100)   // white-hot head
+            }
+            if d < tailLen {
+                let f = 1.0 - d / tailLen
+                let v = Int(max(6, min(100, pow(f, 1.7) * 100)))
+                return SegmentColor(hue: 195 + Int((1.0 - f) * 45), sat: 100, value: v)
+            }
+            return SegmentColor(hue: 215, sat: 100, value: 4)
+        }
+
+    case "knight":
+        let span = Double(n - 1)
+        let p = phase * 2.0
+        let tri = p <= 1.0 ? p : 2.0 - p
+        let head = tri * span
+        return (0..<n).map { i in
+            let d = abs(Double(i) - head)
+            if d >= 3.2 { return SegmentColor(hue: 0, sat: 100, value: 0) }
+            let f = pow(1.0 - d / 3.2, 1.6)
+            return SegmentColor(hue: 0, sat: 100, value: min(100, max(4, Int(f * 100))))
+        }
+
+    case "police":
+        let blue = 240
+        let blueSide = tick % 4 >= 2
+        let bright = tick % 4 == 0 || tick % 4 == 2
+        return (0..<n).map { i in
+            let left = i < n / 2
+            if blueSide {
+                return left ? SegmentColor(hue: blue, sat: 100, value: 0)
+                            : SegmentColor(hue: blue, sat: 100, value: bright ? 100 : 22)
+            }
+            return left ? SegmentColor(hue: 0, sat: 100, value: bright ? 100 : 22)
+                        : SegmentColor(hue: 0, sat: 100, value: 0)
+        }
+
+    case "twinkle":
+        let frame = tick / 2   // hold each twinkle for two frames
+        return (0..<n).map { i in
+            let r = hash01(frame, i)
+            if r < 0.24 {
+                let v = Int(35 + hash01(frame &+ 17, i) * 65)
+                let pick = Int(hash01(frame &+ 5, i) * 4) % 4
+                let hue = [0, 205, 45, 190][pick]
+                let sat = [0, 18, 55, 60][pick]
+                return SegmentColor(hue: hue, sat: sat, value: min(100, v))
+            }
+            return SegmentColor(hue: 215, sat: 100, value: 3)
+        }
+
+    case "fire":
+        return (0..<n).map { i in
+            let x = Double(i) / Double(n)
+            let nz = hash01(tick &* 53, i)
+            let nz2 = hash01((tick / 2) &* 97 &+ 7, i &* 13)
+            let wave = 0.5 + 0.5 * sin((x * 3.0 - phase * 6.0) * 2.0 * .pi)
+            let v = Int(max(8, min(100, (0.42 * nz + 0.33 * nz2 + 0.25 * wave) * 135.0)))
+            let hue = 6 + Int((0.5 * nz2 + 0.5 * wave) * 32.0)
+            return SegmentColor(hue: hue, sat: 100, value: v)
+        }
+
+    case "plasma":
+        return (0..<n).map { i in
+            let x = Double(i) / Double(n)
+            let a = sin((x * 2.0 + phase * 2.0) * 2.0 * .pi)
+            let b = sin((x * 1.0 - phase * 3.0) * 2.0 * .pi)
+            let raw = 180.0 + 100.0 * a + 30.0 * b
+            let hue = ((Int(raw) % 360) + 360) % 360
+            let v = Int(max(35, min(100, 68.0 + 32.0 * sin((x * 2.5 + phase * 4.0) * 2.0 * .pi))))
+            return SegmentColor(hue: hue, sat: 100, value: v)
+        }
+
+    case "chase":
+        let palette = [0, 55, 120, 185, 240, 300]
+        let hue = palette[(tick / 3) % palette.count]
+        return (0..<n).map { i in
+            if (i + tick) % 3 == 0 {
+                return SegmentColor(hue: hue, sat: 100, value: 100)
+            }
+            return SegmentColor(hue: hue, sat: 100, value: 6)
+        }
+
+    default:
+        return uniformSegments(0, 100)
+    }
+}
+
 // MARK: - Protocol builders
 
 func powerPayload(_ on: Bool) -> [UInt8] {
@@ -260,14 +402,17 @@ func powerPayload(_ on: Bool) -> [UInt8] {
 
 func patternPayload(segments: [SegmentColor], brightness: Int) -> [UInt8] {
     let n = segments.count
-    let bri = UInt8(max(1, min(100, brightness)))
+    let bri = max(1, min(100, brightness))
     var out: [UInt8] = [0xE1, 0x03, 0x00, UInt8(n & 0xFF), 0x00, 0x00, UInt8(n & 0xFF)]
     out.reserveCapacity(7 + n * 4)
     for s in segments {
         let h = ((s.hue % 360) + 360) % 360
         let sat = max(0, min(100, s.sat))
         let packed = (h << 7) | sat
-        out.append(contentsOf: [0xA1, UInt8((packed >> 8) & 0xFF), UInt8(packed & 0xFF), bri])
+        // Scale the master brightness by the per-segment value (0 = segment off).
+        let v = max(0, min(100, s.value))
+        let scaled = v == 0 ? 0 : max(1, min(100, (bri * v + 50) / 100))
+        out.append(contentsOf: [0xA1, UInt8((packed >> 8) & 0xFF), UInt8(packed & 0xFF), UInt8(scaled)])
     }
     return out
 }
@@ -328,6 +473,7 @@ final class LightController: NSObject, ObservableObject, CBCentralManagerDelegat
     @Published var activeScenario: String? = nil
     @Published var activeSwatch: String? = nil
     @Published var activeAnimation: String? = nil
+    @Published var activeSoftwareAnimation: String? = nil
     @Published var message: String? = nil
 
     private var central: CBCentralManager!
@@ -340,6 +486,7 @@ final class LightController: NSObject, ObservableObject, CBCentralManagerDelegat
 
     private var segments: [SegmentColor] = uniformSegments(0, 100)
     private var currentBrightness = 50
+    private var hasSavedBrightness = false
     private var suppressUntil = Date.distantPast
     private var lastEffectTX = Date.distantPast
 
@@ -348,6 +495,12 @@ final class LightController: NSObject, ObservableObject, CBCentralManagerDelegat
     private var verifyWork: DispatchWorkItem?
     private var retryWork: DispatchWorkItem?
     private var trailingEffectWork: DispatchWorkItem?
+
+    // Software-rendered animation streaming state.
+    private var softwareTimer: Timer?
+    private var softwarePhase = 0.0
+    private var softwareTickCount = 0
+    private var softwareFramesSent = 0
 
     private var currentSpeed: Int {
         max(1, min(100, Int(animationSpeed.rounded())))
@@ -358,11 +511,26 @@ final class LightController: NSObject, ObservableObject, CBCentralManagerDelegat
         return animations.first { $0.id == id }
     }
 
+    private var activeSoftwarePreset: SoftwareAnimation? {
+        guard let id = activeSoftwareAnimation else { return nil }
+        return softwareAnimations.first { $0.id == id }
+    }
+
+    /// Frame interval: 0.25 s at speed 1, 0.09 s (about 11 fps) at speed 100.
+    private var softwareTickInterval: TimeInterval {
+        0.25 - 0.16 * (Double(currentSpeed) / 100.0)
+    }
+
+    private var softwarePhaseStep: Double {
+        0.02 + 0.06 * (Double(currentSpeed) / 100.0)
+    }
+
     override init() {
         if let savedBri = UserDefaults.standard.object(forKey: "LightsControl.brightness") as? Double {
             let clamped = max(1, min(100, savedBri))
             brightness = clamped
             currentBrightness = Int(clamped.rounded())
+            hasSavedBrightness = true
         }
         if let savedSpeed = UserDefaults.standard.object(forKey: "LightsControl.animationSpeed") as? Double {
             animationSpeed = max(1, min(100, savedSpeed))
@@ -431,7 +599,9 @@ final class LightController: NSObject, ObservableObject, CBCentralManagerDelegat
         writeChar = nil
         initialSyncDone = false
         syncTimer?.invalidate()
+        syncTimer = nil
         trailingEffectWork?.cancel()
+        stopSoftwareAnimation()
         if status != .bluetoothOff {
             status = .disconnected
             message = "Connection lost — reconnecting…"
@@ -561,10 +731,11 @@ final class LightController: NSObject, ObservableObject, CBCentralManagerDelegat
         initialSyncDone = false
         suppressUntil = .distantPast
         seq = 0
+        stopSoftwareAnimation()
         syncTimer?.invalidate()
         let t = Timer.scheduledTimer(withTimeInterval: 2.5, repeats: true) { [weak self] _ in
             guard let self = self, self.status == .connected else { return }
-            if Date() >= self.suppressUntil && !self.dragging {
+            if Date() >= self.suppressUntil && !self.dragging && self.softwareTimer == nil {
                 self.sendStateQuery()
             }
         }
@@ -581,14 +752,19 @@ final class LightController: NSObject, ObservableObject, CBCentralManagerDelegat
         if !initialSyncDone {
             initialSyncDone = true
             isOn = deviceOn
+            stopSoftwareAnimation()
             activeScenario = nil
             activeSwatch = nil
             activeAnimation = nil
             if mode == 0x24 {
-                // Static color mode: device reports the real brightness/hue/sat.
-                brightness = Double(clampedBri)
-                currentBrightness = clampedBri
-                UserDefaults.standard.set(brightness, forKey: "LightsControl.brightness")
+                // Static color mode: adopt the lamp's brightness only on the very first
+                // run, otherwise the user's saved slider level is the source of truth.
+                if !hasSavedBrightness {
+                    brightness = Double(clampedBri)
+                    currentBrightness = clampedBri
+                    UserDefaults.standard.set(brightness, forKey: "LightsControl.brightness")
+                    hasSavedBrightness = true
+                }
                 segments = uniformSegments(hue, sat)
                 pickerColor = colorFromHSV(hue: hue, sat: sat)
             } else if mode == 0x25 && (1...102).contains(sub) {
@@ -602,15 +778,9 @@ final class LightController: NSObject, ObservableObject, CBCentralManagerDelegat
             return
         }
         isOn = deviceOn
-        // Never let state overwrite brightness while animating: the lamp reports the
-        // palette value (usually 100), not the animation brightness we sent.
-        if deviceOn && !dragging && mode == 0x24 && activeAnimation == nil {
-            currentBrightness = clampedBri
-            if abs(brightness - Double(clampedBri)) > 0.5 {
-                brightness = Double(clampedBri)
-                UserDefaults.standard.set(brightness, forKey: "LightsControl.brightness")
-            }
-        }
+        // The lamp's reported brightness is unreliable while patterns/animations run
+        // (it reports the palette value or a stale level), so the slider is the local
+        // source of truth and is re-sent with every command instead of being synced.
     }
 
     private func animationFromState(model: Int, hue: Int, sat: Int) -> AnimationPreset? {
@@ -672,6 +842,7 @@ final class LightController: NSObject, ObservableObject, CBCentralManagerDelegat
         if isOn {
             isOn = false
             trailingEffectWork?.cancel()
+            stopSoftwareTimer()
             sendCommand(powerPayload(false), label: "power-off")
         } else {
             isOn = true
@@ -686,8 +857,11 @@ final class LightController: NSObject, ObservableObject, CBCentralManagerDelegat
     func setBrightness(_ value: Double) {
         brightness = value
         currentBrightness = max(1, min(100, Int(value.rounded())))
+        hasSavedBrightness = true
         UserDefaults.standard.set(value, forKey: "LightsControl.brightness")
         guard isOn, status == .connected else { return }
+        // Live animations stream continuously; the next frame picks up the new level.
+        if activeSoftwareAnimation != nil { return }
         throttledEffectSend()
     }
 
@@ -701,11 +875,19 @@ final class LightController: NSObject, ObservableObject, CBCentralManagerDelegat
     func setAnimationSpeed(_ value: Double) {
         animationSpeed = value
         UserDefaults.standard.set(value, forKey: "LightsControl.animationSpeed")
-        guard isOn, activeAnimation != nil, status == .connected else { return }
+        guard isOn, status == .connected else { return }
+        if activeSoftwareAnimation != nil {
+            // Apply the new pace immediately; frames then use the new interval and step.
+            if softwareTimer != nil { startSoftwareTimer() }
+            softwareTick()
+            return
+        }
+        guard activeAnimation != nil else { return }
         throttledEffectSend()
     }
 
     func setColorFromPicker(_ color: Color) {
+        clearSoftwareAnimation()
         pickerColor = color
         activeScenario = nil
         activeSwatch = nil
@@ -718,6 +900,7 @@ final class LightController: NSObject, ObservableObject, CBCentralManagerDelegat
 
     func applySwatch(_ s: Swatch) {
         guard status == .connected else { return }
+        clearSoftwareAnimation()
         activeSwatch = s.id
         activeScenario = nil
         activeAnimation = nil
@@ -737,6 +920,7 @@ final class LightController: NSObject, ObservableObject, CBCentralManagerDelegat
 
     func applyScenario(_ sc: Scenario) {
         guard status == .connected else { return }
+        clearSoftwareAnimation()
         segments = sc.segments
         activeScenario = sc.id
         activeSwatch = nil
@@ -758,6 +942,7 @@ final class LightController: NSObject, ObservableObject, CBCentralManagerDelegat
 
     func applyAnimation(_ anim: AnimationPreset) {
         guard status == .connected else { return }
+        clearSoftwareAnimation()
         activeAnimation = anim.id
         activeScenario = nil
         activeSwatch = nil
@@ -770,6 +955,85 @@ final class LightController: NSObject, ObservableObject, CBCentralManagerDelegat
             }
         } else {
             sendNow()
+        }
+    }
+
+    // MARK: Software-rendered animations
+
+    func applySoftwareAnimation(_ anim: SoftwareAnimation) {
+        guard status == .connected else { return }
+        stopSoftwareTimer()
+        activeSoftwareAnimation = anim.id
+        activeAnimation = nil
+        activeScenario = nil
+        activeSwatch = nil
+        softwarePhase = 0
+        softwareTickCount = 0
+        softwareFramesSent = 0
+        if !isOn {
+            isOn = true
+            let animID = anim.id
+            sendCommand(powerPayload(true), label: "power-on")
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.09) { [weak self] in
+                guard let self = self, self.isOn, self.status == .connected,
+                      self.activeSoftwareAnimation == animID else { return }
+                self.sendNow()
+            }
+        } else {
+            sendNow()
+        }
+    }
+
+    private func startSoftwareTimer() {
+        stopSoftwareTimer()
+        let t = Timer(timeInterval: softwareTickInterval, repeats: true) { [weak self] _ in
+            self?.softwareTick()
+        }
+        t.tolerance = 0.01
+        RunLoop.main.add(t, forMode: .common)
+        softwareTimer = t
+    }
+
+    private func stopSoftwareTimer() {
+        softwareTimer?.invalidate()
+        softwareTimer = nil
+    }
+
+    /// Clears the live animation selection and stops streaming.
+    private func stopSoftwareAnimation() {
+        stopSoftwareTimer()
+        activeSoftwareAnimation = nil
+        softwareFramesSent = 0
+        softwareTickCount = 0
+        softwarePhase = 0
+    }
+
+    /// Stop the live stream but keep the selection so power-on can resume it.
+    private func clearSoftwareAnimation() {
+        stopSoftwareAnimation()
+    }
+
+    private func softwareTick() {
+        guard status == .connected, isOn, activeSoftwareAnimation != nil else { return }
+        softwarePhase += softwarePhaseStep
+        if softwarePhase >= 1.0 { softwarePhase -= floor(softwarePhase) }
+        softwareTickCount += 1
+        sendSoftwareFrame(logIt: false)
+    }
+
+    private func sendSoftwareFrame(logIt: Bool) {
+        guard status == .connected, isOn, let sw = activeSoftwarePreset,
+              let p = peripheral, let c = writeChar else { return }
+        let frameSegs = renderSoftwareAnimation(sw.id, phase: softwarePhase,
+                                                tick: softwareTickCount, count: segmentCount)
+        let payload = patternPayload(segments: frameSegs, brightness: currentBrightness)
+        guard p.canSendWriteWithoutResponse else { return }
+        suppressUntil = Date().addingTimeInterval(0.6)
+        let frame = makeFrame(payload)
+        p.writeValue(frame, for: c, type: .withoutResponse)
+        softwareFramesSent += 1
+        if logIt || softwareFramesSent == 1 || softwareFramesSent % 40 == 0 {
+            logLine("TX live(\(sw.name) frame=\(softwareTickCount) bri=\(currentBrightness) spd=\(currentSpeed) sent=\(softwareFramesSent))")
         }
     }
 
@@ -800,6 +1064,11 @@ final class LightController: NSObject, ObservableObject, CBCentralManagerDelegat
 
     private func sendCurrentEffect() {
         guard status == .connected, isOn else { return }
+        if let sw = activeSoftwarePreset {
+            if softwareTimer == nil { startSoftwareTimer() }
+            sendSoftwareFrame(logIt: true)
+            return
+        }
         if let anim = activeAnimationPreset {
             let payload = animationPayload(anim, brightness: currentBrightness, speed: currentSpeed)
             sendCommand(payload, label: "anim(\(anim.name) bri=\(currentBrightness) spd=\(currentSpeed))")
@@ -1055,8 +1324,8 @@ struct ContentView: View {
     private func tabButton(_ title: String, _ tag: Int) -> some View {
         Button { effectTab = tag } label: {
             Text(title)
-                .font(.system(size: 12, weight: .semibold))
-                .padding(.horizontal, 12)
+                .font(.system(size: 11.5, weight: .semibold))
+                .padding(.horizontal, 9)
                 .padding(.vertical, 5)
                 .background(
                     Capsule().fill(effectTab == tag ? Color.white.opacity(0.16) : Color.clear)
@@ -1092,6 +1361,24 @@ struct ContentView: View {
         }
     }
 
+    private var liveTab: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            LazyVGrid(columns: gridColumns, spacing: 8) {
+                ForEach(softwareAnimations) { anim in
+                    effectButton(name: anim.name, icon: anim.icon, tint: anim.tint,
+                                 selected: vm.isOn && vm.activeSoftwareAnimation == anim.id) {
+                        vm.applySoftwareAnimation(anim)
+                    }
+                }
+            }
+            speedControl
+            Text("Drawn live on this Mac and streamed to the lamp. Brightness and Speed apply instantly.")
+                .font(.system(size: 11))
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
     private var effectsCard: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack {
@@ -1100,10 +1387,11 @@ struct ContentView: View {
                 } icon: {
                     Image(systemName: "sparkles").foregroundStyle(.cyan)
                 }
-                Spacer()
-                HStack(spacing: 4) {
+                Spacer(minLength: 4)
+                HStack(spacing: 2) {
                     tabButton("Scenarios", 0)
-                    tabButton("Animations", 1)
+                    tabButton("Native", 1)
+                    tabButton("Live FX", 2)
                 }
                 .padding(3)
                 .background(Capsule().fill(Color.white.opacity(0.07)))
@@ -1124,7 +1412,7 @@ struct ContentView: View {
                             .font(.system(size: 11))
                             .foregroundStyle(.secondary)
                     }
-                } else {
+                } else if effectTab == 1 {
                     VStack(alignment: .leading, spacing: 10) {
                         LazyVGrid(columns: gridColumns, spacing: 8) {
                             ForEach(animations) { anim in
@@ -1136,6 +1424,8 @@ struct ContentView: View {
                         }
                         speedControl
                     }
+                } else {
+                    liveTab
                 }
             }
             .frame(minHeight: 308, alignment: .topLeading)
