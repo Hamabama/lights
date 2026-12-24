@@ -288,100 +288,118 @@ func hash01(_ a: Int, _ b: Int) -> Double {
     return Double(x % 100003) / 100003.0
 }
 
-/// One frame of a software animation. `phase` loops 0..<1, `tick` counts frames.
-func renderSoftwareAnimation(_ id: String, phase: Double, tick: Int, count: Int) -> [SegmentColor] {
+/// One frame of a software animation. `phase` loops 0..<1 and advances with
+/// the Speed slider. Colours and levels are quantized so that consecutive
+/// frames only change a few LED points, which keeps live point-painting fast.
+func renderSoftwareAnimation(_ id: String, phase: Double, count: Int) -> [SegmentColor] {
     let n = max(1, count)
+    let p = phase - floor(phase)
     switch id {
     case "rainbowwave":
         return (0..<n).map { i in
-            let h = Int((Double(i) / Double(n) * 360.0 + phase * 360.0).rounded())
-            return SegmentColor(hue: ((h % 360) + 360) % 360, sat: 100, value: 100)
+            let h = Double(i) / Double(n) * 360.0 + p * 360.0
+            let hq = ((Int((h / 30.0).rounded()) * 30) % 360 + 360) % 360
+            return SegmentColor(hue: hq, sat: 100, value: 100)
         }
 
     case "comet":
-        let head = phase * Double(n)
+        let head = p * Double(n)
         let tailLen = Double(n) * 0.55
+        let hues = [0, 215, 210, 205, 200, 195]
+        let sats = [100, 100, 100, 100, 95, 80]
+        let vals = [0, 12, 30, 50, 70, 90]
         return (0..<n).map { i in
             var d = head - Double(i)
-            d = d - floor(d / Double(n)) * Double(n)   // 0..<n: distance behind the head
+            d -= floor(d / Double(n)) * Double(n)   // 0..<n: distance behind the head
             if d < 0.8 {
                 return SegmentColor(hue: 200, sat: 10, value: 100)   // white-hot head
             }
             if d < tailLen {
                 let f = 1.0 - d / tailLen
-                let v = Int(max(6, min(100, pow(f, 1.7) * 100)))
-                return SegmentColor(hue: 195 + Int((1.0 - f) * 45), sat: 100, value: v)
+                let k = max(1, min(5, Int(ceil(f * 5.0))))
+                return SegmentColor(hue: hues[k], sat: sats[k], value: vals[k])
             }
             return SegmentColor(hue: 215, sat: 100, value: 4)
         }
 
     case "knight":
         let span = Double(n - 1)
-        let p = phase * 2.0
-        let tri = p <= 1.0 ? p : 2.0 - p
-        let head = tri * span
+        let q = p * 2.0
+        let tri = q - floor(q / 2.0) * 2.0
+        let pos = tri <= 1.0 ? tri : 2.0 - tri
+        let head = span * pos
         return (0..<n).map { i in
             let d = abs(Double(i) - head)
-            if d >= 3.2 { return SegmentColor(hue: 0, sat: 100, value: 0) }
-            let f = pow(1.0 - d / 3.2, 1.6)
-            return SegmentColor(hue: 0, sat: 100, value: min(100, max(4, Int(f * 100))))
+            if d < 0.55 { return SegmentColor(hue: 0, sat: 25, value: 100) }
+            if d < 1.5 { return SegmentColor(hue: 0, sat: 100, value: 85) }
+            if d < 2.3 { return SegmentColor(hue: 0, sat: 100, value: 55) }
+            if d < 3.1 { return SegmentColor(hue: 0, sat: 100, value: 25) }
+            return SegmentColor(hue: 0, sat: 0, value: 0)
         }
 
     case "police":
         let blue = 240
-        let blueSide = tick % 4 >= 2
-        let bright = tick % 4 == 0 || tick % 4 == 2
+        let q = Int(p * 48.0)
+        let blueSide = q % 4 >= 2
+        let bright = q % 2 == 0
         return (0..<n).map { i in
             let left = i < n / 2
             if blueSide {
-                return left ? SegmentColor(hue: blue, sat: 100, value: 0)
-                            : SegmentColor(hue: blue, sat: 100, value: bright ? 100 : 22)
+                if left { return SegmentColor(hue: 0, sat: 0, value: 0) }
+                return SegmentColor(hue: blue, sat: 100, value: bright ? 100 : 22)
             }
-            return left ? SegmentColor(hue: 0, sat: 100, value: bright ? 100 : 22)
-                        : SegmentColor(hue: 0, sat: 100, value: 0)
+            if left { return SegmentColor(hue: 0, sat: 100, value: bright ? 100 : 22) }
+            return SegmentColor(hue: 0, sat: 0, value: 0)
         }
 
     case "twinkle":
-        let frame = tick / 2   // hold each twinkle for two frames
+        let beat = Int(floor(p * 16.0))
+        let hues = [0, 205, 45, 190]
+        let sats = [0, 18, 55, 60]
+        let levels = [55, 78, 100]
+        let base = SegmentColor(hue: 215, sat: 100, value: 5)
         return (0..<n).map { i in
-            let r = hash01(frame, i)
-            if r < 0.24 {
-                let v = Int(35 + hash01(frame &+ 17, i) * 65)
-                let pick = Int(hash01(frame &+ 5, i) * 4) % 4
-                let hue = [0, 205, 45, 190][pick]
-                let sat = [0, 18, 55, 60][pick]
-                return SegmentColor(hue: hue, sat: sat, value: min(100, v))
+            let r = hash01(beat, i)
+            if r < 0.26 {
+                let pick = Int(hash01(beat &+ 5, i) * 4) % 4
+                let lvl = Int(hash01(beat &+ 17, i) * 3) % 3
+                return SegmentColor(hue: hues[pick], sat: sats[pick], value: levels[lvl])
             }
-            return SegmentColor(hue: 215, sat: 100, value: 3)
+            return base
         }
 
     case "fire":
         return (0..<n).map { i in
-            let x = Double(i) / Double(n)
-            let nz = hash01(tick &* 53, i)
-            let nz2 = hash01((tick / 2) &* 97 &+ 7, i &* 13)
-            let wave = 0.5 + 0.5 * sin((x * 3.0 - phase * 6.0) * 2.0 * .pi)
-            let v = Int(max(8, min(100, (0.42 * nz + 0.33 * nz2 + 0.25 * wave) * 135.0)))
-            let hue = 6 + Int((0.5 * nz2 + 0.5 * wave) * 32.0)
+            // Each LED re-rolls its ember colour on its own schedule, so only a
+            // few points change on any given frame while the fire keeps crackling.
+            let offset = hash01(900 &+ i, 31)
+            let u = p * 12.0 + offset
+            let step = Int(floor(u))
+            let r = hash01(step, i &* 7 &+ 3)
+            let warmth = hash01(step &+ 13, i &* 5 &+ 1)
+            let v = 14 + Int((r * 86.0).rounded())
+            let hue = 4 + Int((warmth * 26.0).rounded())
             return SegmentColor(hue: hue, sat: 100, value: v)
         }
 
     case "plasma":
         return (0..<n).map { i in
             let x = Double(i) / Double(n)
-            let a = sin((x * 2.0 + phase * 2.0) * 2.0 * .pi)
-            let b = sin((x * 1.0 - phase * 3.0) * 2.0 * .pi)
-            let raw = 180.0 + 100.0 * a + 30.0 * b
-            let hue = ((Int(raw) % 360) + 360) % 360
-            let v = Int(max(35, min(100, 68.0 + 32.0 * sin((x * 2.5 + phase * 4.0) * 2.0 * .pi))))
-            return SegmentColor(hue: hue, sat: 100, value: v)
+            let a = sin((x * 1.0 + p) * 2.0 * .pi)
+            let b = sin((x * 2.0 - p) * 2.0 * .pi + 1.0)
+            let raw = 215.0 + 70.0 * a + 35.0 * b
+            let hq = ((Int((raw / 30.0).rounded()) * 30) % 360 + 360) % 360
+            let wave = 0.5 + 0.5 * sin((x * 1.5 + p * 2.0) * 2.0 * .pi)
+            let v = wave < 0.33 ? 52 : (wave < 0.66 ? 74 : 95)
+            return SegmentColor(hue: hq, sat: 100, value: v)
         }
 
     case "chase":
         let palette = [0, 55, 120, 185, 240, 300]
-        let hue = palette[(tick / 3) % palette.count]
+        let step = Int(floor(p * 24.0))
+        let hue = palette[(step / 4) % palette.count]
         return (0..<n).map { i in
-            if (i + tick) % 3 == 0 {
+            if (i + step) % 3 == 0 {
                 return SegmentColor(hue: hue, sat: 100, value: 100)
             }
             return SegmentColor(hue: hue, sat: 100, value: 6)
@@ -390,6 +408,14 @@ func renderSoftwareAnimation(_ id: String, phase: Double, tick: Int, count: Int)
     default:
         return uniformSegments(0, 100)
     }
+}
+
+/// Effective colour of one LED after master brightness scaling, normalized so
+/// every off LED compares equal.
+struct LiveColor: Hashable {
+    let hue: Int
+    let sat: Int
+    let val: Int
 }
 
 // MARK: - Protocol builders
@@ -415,6 +441,27 @@ func patternPayload(segments: [SegmentColor], brightness: Int) -> [UInt8] {
         out.append(contentsOf: [0xA1, UInt8((packed >> 8) & 0xFF), UInt8(packed & 0xFF), UInt8(scaled)])
     }
     return out
+}
+
+/// Clears the strip and enters pixel-drawing ("Scribble") mode (`E1 04`).
+func pixelBasePayload(count: Int) -> [UInt8] {
+    let n = max(1, min(255, count))
+    var out: [UInt8] = [0xE1, 0x04, 0x00, 0x00, 0x01, 0x50, 0x32, 0x00, UInt8(n)]
+    out.reserveCapacity(9 + n * 5)
+    for _ in 0..<n {
+        out.append(contentsOf: [0x00, 0x00, 0x00, 0x00, 0x64])
+    }
+    return out
+}
+
+/// Paints the LEDs selected by `mask` one colour (`E1 0D`, the app's live brush).
+func paintPointsPayload(hue: Int, sat: Int, val: Int, mask: [UInt8]) -> [UInt8] {
+    let h = ((hue % 360) + 360) % 360
+    let s = max(0, min(100, sat))
+    let v = max(0, min(100, val))
+    let packed = (h << 7) | s
+    return [0xE1, 0x0D, 0x00, 0x01, 0x50, 0x32, 0x00,
+            UInt8((packed >> 8) & 0xFF), UInt8(packed & 0xFF), UInt8(v), 0x64] + mask
 }
 
 func animationPayload(_ anim: AnimationPreset, brightness: Int, speed: Int) -> [UInt8] {
@@ -496,11 +543,16 @@ final class LightController: NSObject, ObservableObject, CBCentralManagerDelegat
     private var retryWork: DispatchWorkItem?
     private var trailingEffectWork: DispatchWorkItem?
 
-    // Software-rendered animation streaming state.
+    // Software-rendered animation streaming state. Frames are painted onto the
+    // lamp one point (or colour group) at a time with E1 0D live-brush commands.
     private var softwareTimer: Timer?
     private var softwarePhase = 0.0
     private var softwareTickCount = 0
     private var softwareFramesSent = 0
+    private var softwareCommandsSent = 0
+    private var liveSessionActive = false
+    private var liveBaseWork: DispatchWorkItem?
+    private var paintedLEDs: [LiveColor?] = Array(repeating: nil, count: segmentCount)
 
     private var currentSpeed: Int {
         max(1, min(100, Int(animationSpeed.rounded())))
@@ -516,13 +568,12 @@ final class LightController: NSObject, ObservableObject, CBCentralManagerDelegat
         return softwareAnimations.first { $0.id == id }
     }
 
-    /// Frame interval: 0.25 s at speed 1, 0.09 s (about 11 fps) at speed 100.
-    private var softwareTickInterval: TimeInterval {
-        0.25 - 0.16 * (Double(currentSpeed) / 100.0)
-    }
+    /// Live point-painting refreshes at 20 fps regardless of the Speed setting.
+    private var softwareTickInterval: TimeInterval { 0.05 }
 
+    /// Phase advance per frame: 0.12 cycles/s at speed 1 up to 0.52 at speed 100.
     private var softwarePhaseStep: Double {
-        0.02 + 0.06 * (Double(currentSpeed) / 100.0)
+        0.006 + 0.020 * (Double(currentSpeed) / 100.0)
     }
 
     override init() {
@@ -877,9 +928,7 @@ final class LightController: NSObject, ObservableObject, CBCentralManagerDelegat
         UserDefaults.standard.set(value, forKey: "LightsControl.animationSpeed")
         guard isOn, status == .connected else { return }
         if activeSoftwareAnimation != nil {
-            // Apply the new pace immediately; frames then use the new interval and step.
-            if softwareTimer != nil { startSoftwareTimer() }
-            softwareTick()
+            // The 20 fps paint loop picks up the new phase step on its next frame.
             return
         }
         guard activeAnimation != nil else { return }
@@ -962,6 +1011,7 @@ final class LightController: NSObject, ObservableObject, CBCentralManagerDelegat
 
     func applySoftwareAnimation(_ anim: SoftwareAnimation) {
         guard status == .connected else { return }
+        cancelLiveStart()
         stopSoftwareTimer()
         activeSoftwareAnimation = anim.id
         activeAnimation = nil
@@ -970,18 +1020,50 @@ final class LightController: NSObject, ObservableObject, CBCentralManagerDelegat
         softwarePhase = 0
         softwareTickCount = 0
         softwareFramesSent = 0
+        softwareCommandsSent = 0
+        liveSessionActive = false
+        paintedLEDs = Array(repeating: nil, count: segmentCount)
+        let animID = anim.id
         if !isOn {
             isOn = true
-            let animID = anim.id
             sendCommand(powerPayload(true), label: "power-on")
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.09) { [weak self] in
                 guard let self = self, self.isOn, self.status == .connected,
                       self.activeSoftwareAnimation == animID else { return }
-                self.sendNow()
+                self.beginSoftwareSession(animID: animID)
             }
         } else {
-            sendNow()
+            beginSoftwareSession(animID: animID)
         }
+    }
+
+    /// Sends the pixel-mode base frame once, then starts the 20 fps paint loop.
+    private func beginSoftwareSession(animID: String) {
+        guard status == .connected, isOn, activeSoftwareAnimation == animID,
+              let p = peripheral, let c = writeChar else { return }
+        cancelLiveStart()
+        stopSoftwareTimer()
+        let base = pixelBasePayload(count: segmentCount)
+        suppressUntil = Date().addingTimeInterval(0.8)
+        p.writeValue(makeFrame(base), for: c, type: .withoutResponse)
+        logLine("TX live-base(\(animID)) len=\(base.count)")
+        paintedLEDs = Array(repeating: LiveColor(hue: 0, sat: 0, val: 0), count: segmentCount)
+        liveSessionActive = true
+        let w = DispatchWorkItem { [weak self] in
+            guard let self = self else { return }
+            self.liveBaseWork = nil
+            guard self.status == .connected, self.isOn,
+                  self.activeSoftwareAnimation == animID, self.liveSessionActive else { return }
+            self.startSoftwareTimer()
+            self.softwareTick()
+        }
+        liveBaseWork = w
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.28, execute: w)
+    }
+
+    private func cancelLiveStart() {
+        liveBaseWork?.cancel()
+        liveBaseWork = nil
     }
 
     private func startSoftwareTimer() {
@@ -989,7 +1071,7 @@ final class LightController: NSObject, ObservableObject, CBCentralManagerDelegat
         let t = Timer(timeInterval: softwareTickInterval, repeats: true) { [weak self] _ in
             self?.softwareTick()
         }
-        t.tolerance = 0.01
+        t.tolerance = 0.003
         RunLoop.main.add(t, forMode: .common)
         softwareTimer = t
     }
@@ -1001,11 +1083,15 @@ final class LightController: NSObject, ObservableObject, CBCentralManagerDelegat
 
     /// Clears the live animation selection and stops streaming.
     private func stopSoftwareAnimation() {
+        cancelLiveStart()
         stopSoftwareTimer()
         activeSoftwareAnimation = nil
+        liveSessionActive = false
         softwareFramesSent = 0
+        softwareCommandsSent = 0
         softwareTickCount = 0
         softwarePhase = 0
+        paintedLEDs = Array(repeating: nil, count: segmentCount)
     }
 
     /// Stop the live stream but keep the selection so power-on can resume it.
@@ -1018,22 +1104,59 @@ final class LightController: NSObject, ObservableObject, CBCentralManagerDelegat
         softwarePhase += softwarePhaseStep
         if softwarePhase >= 1.0 { softwarePhase -= floor(softwarePhase) }
         softwareTickCount += 1
-        sendSoftwareFrame(logIt: false)
+        sendSoftwareFrame()
     }
 
-    private func sendSoftwareFrame(logIt: Bool) {
+    /// Effective colour of one LED after master brightness scaling.
+    private func effectiveLiveColor(_ seg: SegmentColor, brightness: Int) -> LiveColor {
+        let v = max(0, min(100, seg.value))
+        let scaled = v == 0 ? 0 : max(1, min(100, (brightness * v + 50) / 100))
+        if scaled == 0 { return LiveColor(hue: 0, sat: 0, val: 0) }
+        let h = ((seg.hue % 360) + 360) % 360
+        let s = max(0, min(100, seg.sat))
+        return LiveColor(hue: h, sat: s, val: scaled)
+    }
+
+    private func sendSoftwareFrame() {
         guard status == .connected, isOn, let sw = activeSoftwarePreset,
-              let p = peripheral, let c = writeChar else { return }
-        let frameSegs = renderSoftwareAnimation(sw.id, phase: softwarePhase,
-                                                tick: softwareTickCount, count: segmentCount)
-        let payload = patternPayload(segments: frameSegs, brightness: currentBrightness)
-        guard p.canSendWriteWithoutResponse else { return }
-        suppressUntil = Date().addingTimeInterval(0.6)
-        let frame = makeFrame(payload)
-        p.writeValue(frame, for: c, type: .withoutResponse)
+              liveSessionActive, let p = peripheral, let c = writeChar else { return }
+        let frameSegs = renderSoftwareAnimation(sw.id, phase: softwarePhase, count: segmentCount)
+        let bri = max(1, min(100, currentBrightness))
+        let n = segmentCount
+        let maskBytes = (n + 7) / 8
+        var order: [LiveColor] = []
+        var masks: [LiveColor: [UInt8]] = [:]
+        for i in 0..<n {
+            let target = effectiveLiveColor(frameSegs[i], brightness: bri)
+            if paintedLEDs[i] == target { continue }
+            if masks[target] == nil {
+                order.append(target)
+                masks[target] = [UInt8](repeating: 0, count: maskBytes)
+            }
+            masks[target]![i / 8] |= UInt8(1 << (7 - (i % 8)))
+        }
+
+        let budget = 12
+        var sent = 0
+        // CoreBluetooth marks the queue full after a single write, so check only
+        // once per frame; a small batch of point-paint commands fits comfortably.
+        if !order.isEmpty && p.canSendWriteWithoutResponse {
+            for col in order {
+                if sent >= budget { break }
+                let mask = masks[col]!
+                let payload = paintPointsPayload(hue: col.hue, sat: col.sat, val: col.val, mask: mask)
+                suppressUntil = Date().addingTimeInterval(0.6)
+                p.writeValue(makeFrame(payload), for: c, type: .withoutResponse)
+                sent += 1
+                softwareCommandsSent += 1
+                for i in 0..<n where mask[i / 8] & UInt8(1 << (7 - (i % 8))) != 0 {
+                    paintedLEDs[i] = col
+                }
+            }
+        }
         softwareFramesSent += 1
-        if logIt || softwareFramesSent == 1 || softwareFramesSent % 40 == 0 {
-            logLine("TX live(\(sw.name) frame=\(softwareTickCount) bri=\(currentBrightness) spd=\(currentSpeed) sent=\(softwareFramesSent))")
+        if softwareFramesSent == 1 || softwareFramesSent % 40 == 0 {
+            logLine("TX live(\(sw.name) frame=\(softwareTickCount) bri=\(currentBrightness) spd=\(currentSpeed) cmds=\(sent)/\(order.count) total=\(softwareCommandsSent))")
         }
     }
 
@@ -1065,8 +1188,16 @@ final class LightController: NSObject, ObservableObject, CBCentralManagerDelegat
     private func sendCurrentEffect() {
         guard status == .connected, isOn else { return }
         if let sw = activeSoftwarePreset {
-            if softwareTimer == nil { startSoftwareTimer() }
-            sendSoftwareFrame(logIt: true)
+            if !liveSessionActive {
+                beginSoftwareSession(animID: sw.id)
+                return
+            }
+            if softwareTimer == nil {
+                // Power-on resume: repaint every LED in case the lamp cleared its buffer.
+                paintedLEDs = Array(repeating: nil, count: segmentCount)
+                startSoftwareTimer()
+                softwareTick()
+            }
             return
         }
         if let anim = activeAnimationPreset {
@@ -1372,7 +1503,7 @@ struct ContentView: View {
                 }
             }
             speedControl
-            Text("Drawn live on this Mac and streamed to the lamp. Brightness and Speed apply instantly.")
+            Text("Drawn live on this Mac and painted point by point at 20 fps. Brightness and Speed apply instantly.")
                 .font(.system(size: 11))
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)

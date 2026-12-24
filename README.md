@@ -37,13 +37,16 @@ Controls:
     (Running water), *Breathe*, plus custom-authored palettes: *Fire & Ice*
     (Streamer), *Sunset* (Wave), *Galaxy* (Meteor), *Snowfall* (Twinkling stars).
     **Speed** (1–100%) resends the active native animation at the new speed.
-  - **Live FX** (software-rendered on this Mac and streamed to the lamp as `E1 03`
-    per-segment frames): *Rainbow Wave*, *Comet* (white-hot head with fading tail),
-    *Knight Rider* (red scanner bouncing), *Police* (red/blue strobe), *Twinkle*
-    (random sparkles), *Fire* (flickering warm fire), *Plasma* (flowing magenta/cyan
-    wave), *Theater Chase* (multi-color running chase). Frames refresh at roughly
-    4–11 fps depending on **Speed** (and speed also scales how fast the pattern
-    advances); brightness changes are picked up on the very next frame.
+  - **Live FX** (software-rendered on this Mac at 20 fps and painted onto the lamp
+    point by point with `E1 0D` live-brush commands): *Rainbow Wave*, *Comet*
+    (white-hot head with fading tail), *Knight Rider* (red scanner bouncing),
+    *Police* (red/blue strobe), *Twinkle* (random sparkles), *Fire* (flickering
+    warm fire), *Plasma* (flowing magenta/cyan wave), *Theater Chase* (multi-color
+    running chase). Only LEDs whose color actually changed are repainted each
+    frame, and LEDs sharing a color are updated in one masked command, which is
+    what makes the motion smooth on this lamp (`E1 03`/full `E1 04` frames are
+    processed too slowly, roughly once a second). **Speed** scales how fast the
+    pattern advances; brightness changes are applied to the next frame.
   Selecting any effect turns the lights on. Switching to a scenario/color/native
   animation stops the live stream (and pauses on power-off, resuming on power-on).
 
@@ -158,6 +161,8 @@ Commands:
 | Color (segment) | `E1 03 00 <n> 00 00 <n>` + `n × (A1 <(hue<<7|sat) hi> <lo> <brightness>)` (default `n=20`; the per-record byte is per-segment brightness 0–100, scaled from the master slider — this is what the live animations vary for fades/off segments) |
 | White / CCT | `3B B1 00 00 00 <cct 0-100> <brightness> 00 00 1E 00 00 <checksum>` (switches state to mode `0x25`) |
 | Animation | `E1 01 00 <brightness> <model> <modelExpand> <direction> <density> <speed> 00 A1 00 00 00 <n> n × (A1 <(hue<<7\|sat) hi> <lo> <value>)` — native lamp animation; state then reports mode `0x25`, sub-mode = animation model, byte 9 = speed |
+| Pixel base (Scribble) | `E1 04 00 00 01 50 32 00 <count>` + `count × (00 <hue/2> <sat> <value> 64)` — clears the strip and enters pixel-drawing mode (`0x66`); sent once when a Live FX animation starts |
+| Paint points (live brush) | `E1 0D 00 01 50 32 00 <(hue<<7\|sat) hi> <lo> <value> 64> <mask ceil(n/8) bytes>` — paints the masked LEDs one color (hue full 0-359, value 0-100); LEDs outside the mask keep their color. No state reply; state mode is `0x66` |
 
 Reference Python implementation and upstream docs are under `ref/`
 (`protocol.py`, `framing.py`, `client.py`, `curtain_c2.py`) and the cloned repo at
