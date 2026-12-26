@@ -58,6 +58,36 @@ Python `bleak` is not usable here (system Python 3.9.6, pyobjc won't build), so 
 talks to CoreBluetooth directly inside a signed `Lights.app` bundle (Bluetooth TCC permission
 requires a real app bundle launched with `open`, not a bare executable).
 
+## Android PWA — `web/`
+
+`web/` is a static Web Bluetooth PWA (no build step, no backend) that ports the
+GUI to the phone: power, brightness, color picker/swatches, 6 scenarios, 12
+native `E1 01` animations and the 8 software Live FX animations (the same
+`E1 04` base + `E1 0D` point-paint algorithm at 20 fps).
+
+- **Live URL:** <https://hamabama.github.io/lights/>
+- **Install:** open the URL in **Chrome on Android** once, tap the menu →
+  *Install app* / *Add to Home screen*. A service worker caches the whole app
+  shell, so afterwards it launches from the home-screen icon and runs fully
+  offline with no laptop or server needed. Brightness/speed are saved in
+  `localStorage`.
+- **iPhone:** Safari/WebKit has no Web Bluetooth. The same HTTPS page works in
+  the free **Bluefy** browser (or the beacio Safari extension); a Home-Screen
+  PWA shortcut from Safari will not have Bluetooth access.
+- **Why not serve from the laptop?** Web Bluetooth and PWA install need a
+  trusted HTTPS secure context. Plain `http://<mac-lan-ip>:port` does not work
+  (unless you use Chrome's insecure-origin dev flag or USB `adb reverse` to
+  `http://localhost`). GitHub Pages gives a stable HTTPS URL for free.
+- **Updating:** edit files in `web/`, bump `CACHE` in `web/sw.js`, commit, then
+  run `./deploy-web.sh` to publish `web/` to the `gh-pages` branch. On the
+  phone, reopen/reload the app twice so the new service worker takes over.
+- **Debugging:** expand *Debug log* in the app (shows the same TX/RX lines as
+  the Mac app); `chrome://inspect` on a desktop with USB debugging also works.
+- Files: `web/index.html`, `web/styles.css`, `web/app.js` (BLE + UI),
+  `web/protocol.js` (frame builders/parsers), `web/effects.js` (presets + Live
+  FX renderer/painter), `web/sw.js` (offline cache), `web/manifest.webmanifest`,
+  `web/icons/` (192/512/maskable icons derived from `assets/AppIcon-1024.png`).
+
 ## Device
 
 - Name: `IOTBT3FA`
@@ -173,6 +203,7 @@ Reference Python implementation and upstream docs are under `ref/`
 - `LightsUI.swift` — SwiftUI GUI controller source (`LightsControl.app`)
 - `LightsControl.app/` — built GUI app bundle (bundle id `local.lights.ctl`)
 - `AppIcon.icns`, `assets/AppIcon-1024.png` — app icon (copied into the bundle by `build-ui.sh`)
+- `web/`, `deploy-web.sh` — Android Web Bluetooth PWA source and its GitHub Pages deploy script
 - `lights.swift` — CLI controller source (`Lights.app`)
 - `Lights.app/` — built CLI bundle used for scripted commands
 - `build-ui.sh`, `build-cli.sh` — rebuild + re-sign scripts
