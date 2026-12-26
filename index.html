@@ -1,0 +1,116 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#070b1c">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <title>Lights Control</title>
+  <link rel="manifest" href="./manifest.webmanifest">
+  <link rel="icon" type="image/png" href="./icons/icon-192.png">
+  <link rel="apple-touch-icon" href="./icons/icon-192.png">
+  <link rel="stylesheet" href="./styles.css">
+</head>
+<body>
+  <div class="app">
+    <header class="header">
+      <div class="brand">
+        <img class="brand-icon" src="./icons/icon-192.png" alt="">
+        <div>
+          <h1>Lights</h1>
+          <p>Bluetooth Christmas lights</p>
+        </div>
+      </div>
+      <div class="header-actions">
+        <span id="statusPill" class="pill status-disconnected">Not connected</span>
+        <button id="connectBtn" class="btn btn-connect" type="button">Connect</button>
+      </div>
+    </header>
+
+    <div id="banner" class="banner hidden" role="alert"></div>
+
+    <section id="powerCard" class="card power-card" role="button" tabindex="0" aria-label="Toggle power">
+      <div class="power-left">
+        <div class="power-icon">⏻</div>
+        <div>
+          <div class="power-title" id="powerTitle">Lights Off</div>
+          <div class="muted" id="powerSub">Tap to turn on</div>
+        </div>
+      </div>
+      <div class="switch" id="powerSwitch" aria-hidden="true"><span></span></div>
+    </section>
+
+    <section class="card">
+      <div class="card-head">
+        <span class="card-title">Brightness</span>
+        <span class="value" id="brightnessValue">50%</span>
+      </div>
+      <input id="brightness" class="slider" type="range" min="1" max="100" step="1" value="50" aria-label="Brightness">
+    </section>
+
+    <section class="card">
+      <div class="card-head">
+        <span class="card-title">Color</span>
+        <span class="muted small" id="colorLabel">Custom</span>
+      </div>
+      <div class="color-row">
+        <label class="color-picker" title="Pick a color">
+          <input id="colorPicker" type="color" value="#ff0000" aria-label="Pick a color">
+        </label>
+        <div class="color-actions">
+          <button id="saveColorBtn" class="btn btn-save" type="button">＋ Save color</button>
+          <span id="colorHex" class="muted small">#ff0000</span>
+        </div>
+      </div>
+      <div class="saved-head">
+        <span class="muted small">Saved colors</span>
+        <button id="editColorsBtn" class="link-btn hidden" type="button">Edit</button>
+      </div>
+      <div id="swatches" class="swatches"></div>
+      <p id="savedHint" class="caption">Pick a color and tap Save color to keep it here.</p>
+    </section>
+
+    <section class="card">
+      <div class="card-head effects-head">
+        <span class="card-title">✨ Effects</span>
+        <div id="tabs" class="tabs" role="tablist">
+          <button class="tab" data-tab="0" role="tab" type="button">Scenarios</button>
+          <button class="tab" data-tab="1" role="tab" type="button">Native</button>
+          <button class="tab" data-tab="2" role="tab" type="button">Live FX</button>
+        </div>
+      </div>
+      <div id="panelScenarios" class="panel">
+        <div id="gridScenarios" class="grid"></div>
+      </div>
+      <div id="panelNative" class="panel hidden">
+        <div id="gridNative" class="grid"></div>
+      </div>
+      <div id="panelLive" class="panel hidden">
+        <div id="gridLive" class="grid"></div>
+      </div>
+      <div id="speedControl" class="speed hidden">
+        <div class="card-head">
+          <span class="muted label">Speed</span>
+          <span class="value" id="speedValue">80%</span>
+        </div>
+        <div class="speed-row">
+          <span class="muted">🐢</span>
+          <input id="speed" class="slider" type="range" min="1" max="100" step="1" value="80" aria-label="Animation speed">
+          <span class="speed-hare">🐇</span>
+        </div>
+      </div>
+      <p id="effectCaption" class="caption"></p>
+    </section>
+
+    <details class="card log-card">
+      <summary>Debug log</summary>
+      <pre id="log"></pre>
+    </details>
+
+    <p class="footer">Works offline after install · <span id="swState"></span></p>
+  </div>
+  <script type="module" src="./app.js"></script>
+</body>
+</html>
