@@ -1,6 +1,6 @@
 // App-shell cache so the installed PWA launches offline.
 // Bump CACHE when any web/ file changes so phones pick up the update.
-const CACHE = 'lights-pwa-v1';
+const CACHE = 'lights-pwa-v3';
 const ASSETS = [
   './',
   './index.html',

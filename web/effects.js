@@ -48,12 +48,12 @@ export function hsvFromRgb(r, g, b) {
     if (h < 0) h += 360;
   }
   const s = mx === 0 ? 0 : d / mx;
-  return { hue: Math.round(h) % 360, sat: Math.round(s * 100) };
+  return { hue: Math.round(h) % 360, sat: Math.round(s * 100), value: Math.round(mx * 100) };
 }
 
 export function hexToHsv(hex) {
   const m = /^#?([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(hex.trim());
-  if (!m) return { hue: 0, sat: 100 };
+  if (!m) return { hue: 0, sat: 100, value: 100 };
   return hsvFromRgb(parseInt(m[1], 16), parseInt(m[2], 16), parseInt(m[3], 16));
 }
 

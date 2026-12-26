@@ -12,11 +12,9 @@ import {
 } from './protocol.js';
 import {
   SEGMENT_COUNT,
-  SWATCHES,
   SCENARIOS,
   ANIMATIONS,
   SOFTWARE_ANIMATIONS,
-  hsvToCss,
   hsvToHex,
   hexToHsv,
   renderSoftwareAnimation,
@@ -42,6 +40,8 @@ const state = {
   speed: 80,
   pickerHue: 0,
   pickerSat: 100,
+  pickerValue: 100,
+  pickerHex: '#ff0000',
   activeScenario: null,
   activeSwatch: null,
   activeAnimation: null,
@@ -58,6 +58,23 @@ let hasSavedBrightness = false;
   }
   const s = Number(localStorage.getItem('lights.speed'));
   if (Number.isFinite(s) && s >= 1 && s <= 100) state.speed = s;
+}
+
+const COLORS_KEY = 'lights.colors';
+const MAX_SAVED_COLORS = 24;
+let savedColors = [];
+try {
+  const raw = JSON.parse(localStorage.getItem(COLORS_KEY) || '[]');
+  if (Array.isArray(raw)) {
+    savedColors = raw
+      .filter((c) => typeof c === 'string' && /^#[0-9a-f]{6}$/i.test(c))
+      .map((c) => c.toLowerCase());
+  }
+} catch (_) { /* ignore corrupt storage */ }
+let colorEditMode = false;
+
+function persistColors() {
+  localStorage.setItem(COLORS_KEY, JSON.stringify(savedColors));
 }
 
 let effectTab = 0;
@@ -99,7 +116,6 @@ const els = {};
 const scenarioButtons = new Map();
 const animationButtons = new Map();
 const softwareButtons = new Map();
-const swatchButtons = new Map();
 
 // MARK: - Helpers
 
@@ -434,17 +450,62 @@ function powerOnThenSend() {
   }
 }
 
-function applySwatch(sw) {
+function normalizeHex(hex) {
+  const m = /^#?([0-9a-f]{6}|[0-9a-f]{3})$/i.exec(String(hex || '').trim());
+  if (!m) return null;
+  let h = m[1].toLowerCase();
+  if (h.length === 3) h = h[0] + h[0] + h[1] + h[1] + h[2] + h[2];
+  return '#' + h;
+}
+
+function matchSavedColor(hue, sat) {
+  for (const hex of savedColors) {
+    const hs = hexToHsv(hex);
+    let dh = Math.abs(hs.hue - hue);
+    dh = Math.min(dh, 360 - dh);
+    if (dh <= 3 && Math.abs(hs.sat - sat) <= 3) return hex;
+  }
+  return null;
+}
+
+function applySavedColor(hex) {
   if (state.status !== 'connected') return;
   clearSoftwareAnimation();
-  state.activeSwatch = sw.id;
+  const hs = hexToHsv(hex);
+  state.activeSwatch = hex;
   state.activeScenario = null;
   state.activeAnimation = null;
-  state.segments = uniformSegments(sw.hue, sw.sat, SEGMENT_COUNT);
-  state.pickerHue = sw.hue;
-  state.pickerSat = sw.sat;
+  state.segments = uniformSegments(hs.hue, hs.sat, SEGMENT_COUNT, hs.value);
+  state.pickerHue = hs.hue;
+  state.pickerSat = hs.sat;
+  state.pickerValue = hs.value;
+  state.pickerHex = hex;
   render();
   powerOnThenSend();
+}
+
+function saveCurrentColor() {
+  const hex = state.pickerHex;
+  if (savedColors.includes(hex)) return;
+  if (savedColors.length >= MAX_SAVED_COLORS) {
+    showBanner(`You can save up to ${MAX_SAVED_COLORS} colors.`, 2500);
+    return;
+  }
+  savedColors.push(hex);
+  persistColors();
+  if (state.activeScenario === null && state.activeAnimation === null && state.activeSoftwareAnimation === null) {
+    state.activeSwatch = hex;
+  }
+  log('saved color ' + hex);
+  render();
+}
+
+function removeSavedColor(hex) {
+  savedColors = savedColors.filter((c) => c !== hex);
+  if (state.activeSwatch === hex) state.activeSwatch = null;
+  if (savedColors.length === 0) colorEditMode = false;
+  persistColors();
+  render();
 }
 
 function applyScenario(sc) {
@@ -457,6 +518,8 @@ function applyScenario(sc) {
   if (sc.uniform && sc.segments.length) {
     state.pickerHue = sc.segments[0].hue;
     state.pickerSat = sc.segments[0].sat;
+    state.pickerValue = sc.segments[0].value === undefined ? 100 : sc.segments[0].value;
+    state.pickerHex = hsvToHex(state.pickerHue, state.pickerSat, state.pickerValue / 100);
   }
   render();
   powerOnThenSend();
@@ -474,13 +537,16 @@ function applyAnimation(anim) {
 
 function setColorFromPicker(hex) {
   clearSoftwareAnimation();
-  const hs = hexToHsv(hex);
+  const norm = normalizeHex(hex) || '#ff0000';
+  const hs = hexToHsv(norm);
   state.pickerHue = hs.hue;
   state.pickerSat = hs.sat;
+  state.pickerValue = hs.value;
+  state.pickerHex = norm;
   state.activeScenario = null;
-  state.activeSwatch = null;
   state.activeAnimation = null;
-  state.segments = uniformSegments(hs.hue, hs.sat, SEGMENT_COUNT);
+  state.activeSwatch = savedColors.includes(norm) ? norm : null;
+  state.segments = uniformSegments(hs.hue, hs.sat, SEGMENT_COUNT, hs.value);
   render();
   if (state.isOn && state.status === 'connected') throttledEffectSend();
 }
@@ -492,7 +558,37 @@ function setStatus(status) {
   render();
 }
 
+function attachDevice(d) {
+  if (device && device !== d) {
+    device.removeEventListener('gattserverdisconnected', onDisconnected);
+    try { if (device.gatt.connected) device.gatt.disconnect(); } catch (_) { /* ignore */ }
+  }
+  device = d;
+  device.addEventListener('gattserverdisconnected', onDisconnected);
+  try { if (device.id) localStorage.setItem('lights.deviceId', device.id); } catch (_) { /* ignore */ }
+}
+
+let tapArmed = false;
+function onFirstTap() {
+  disarmTapToConnect();
+  if (state.status === 'connected' || connecting || !navigator.bluetooth) return;
+  connectClick();
+}
+function armTapToConnect() {
+  if (tapArmed || state.status === 'connected' || connecting) return;
+  tapArmed = true;
+  document.addEventListener('pointerdown', onFirstTap, true);
+  document.addEventListener('keydown', onFirstTap, true);
+}
+function disarmTapToConnect() {
+  if (!tapArmed) return;
+  tapArmed = false;
+  document.removeEventListener('pointerdown', onFirstTap, true);
+  document.removeEventListener('keydown', onFirstTap, true);
+}
+
 async function connectClick() {
+  disarmTapToConnect();
   if (state.status === 'unsupported' || connecting) return;
   if (!navigator.bluetooth) {
     setStatus('unsupported');
@@ -513,13 +609,41 @@ async function connectClick() {
     setStatus(device && device.gatt && device.gatt.connected ? 'connected' : 'disconnected');
     return;
   }
-  if (device && device !== d) {
-    device.removeEventListener('gattserverdisconnected', onDisconnected);
-    try { if (device.gatt.connected) device.gatt.disconnect(); } catch (_) { /* ignore */ }
-  }
-  device = d;
-  device.addEventListener('gattserverdisconnected', onDisconnected);
+  attachDevice(d);
   await connectDevice();
+}
+
+async function setupAutoConnect() {
+  if (!('bluetooth' in navigator)) {
+    state.status = 'unsupported';
+    showBanner('Web Bluetooth is not available in this browser. Open this page in Chrome on Android (or Bluefy on iPhone).');
+    render();
+    return;
+  }
+  // Reconnect silently to a device this origin was already allowed to use.
+  if (typeof navigator.bluetooth.getDevices === 'function') {
+    try {
+      const devices = await navigator.bluetooth.getDevices();
+      if (state.status !== 'connected' && !connecting && !device) {
+        let savedId = null;
+        try { savedId = localStorage.getItem('lights.deviceId'); } catch (_) { /* ignore */ }
+        const match = devices.find((d) => savedId && d.id === savedId)
+          || devices.find((d) => d.name === TARGET_NAME)
+          || devices.find((d) => (d.name || '').toUpperCase().startsWith('IOTBT'))
+          || (devices.length === 1 ? devices[0] : null);
+        if (match) {
+          log('auto-connect ' + (match.name || match.id));
+          attachDevice(match);
+          connectDevice();
+          return;
+        }
+      }
+    } catch (err) {
+      log('getDevices: ' + (err && err.message ? err.message : String(err)));
+    }
+  }
+  // First visit needs one tap (browsers require a gesture for the device chooser).
+  if (state.status !== 'connected' && !connecting && !device) armTapToConnect();
 }
 
 async function connectDevice() {
@@ -629,8 +753,15 @@ function applyDeviceState(st) {
       state.segments = uniformSegments(st.hue, st.sat, SEGMENT_COUNT);
       state.pickerHue = st.hue;
       state.pickerSat = st.sat;
-      const match = SWATCHES.find((s) => s.hue === st.hue && s.sat === st.sat);
-      state.activeSwatch = match ? match.id : null;
+      state.activeSwatch = matchSavedColor(st.hue, st.sat);
+      if (state.activeSwatch) {
+        const hs = hexToHsv(state.activeSwatch);
+        state.pickerValue = hs.value;
+        state.pickerHex = state.activeSwatch;
+      } else {
+        state.pickerValue = 100;
+        state.pickerHex = hsvToHex(st.hue, st.sat, 1);
+      }
     } else if (st.mode === 0x25 && st.sub >= 1 && st.sub <= 102) {
       const candidates = ANIMATIONS.filter((a) => a.model === st.sub);
       const anim = candidates.find((a) => a.colors.length > 0
@@ -668,19 +799,6 @@ function buildEffectButton(item, onSelect) {
 }
 
 function buildUI() {
-  // Swatches
-  for (const sw of SWATCHES) {
-    const b = document.createElement('button');
-    b.type = 'button';
-    b.className = 'swatch';
-    b.style.background = hsvToCss(sw.hue, sw.sat, 1);
-    b.title = sw.id;
-    b.setAttribute('aria-label', sw.id);
-    b.addEventListener('click', () => applySwatch(sw));
-    swatchButtons.set(sw.id, b);
-    els.swatches.appendChild(b);
-  }
-
   // Effect grids
   for (const sc of SCENARIOS) {
     const b = buildEffectButton(sc, applyScenario);
@@ -732,9 +850,41 @@ function buildUI() {
   els.colorPicker.addEventListener('input', () => {
     setColorFromPicker(els.colorPicker.value);
   });
+  els.saveColorBtn.addEventListener('click', saveCurrentColor);
+  els.editColorsBtn.addEventListener('click', () => {
+    colorEditMode = !colorEditMode;
+    render();
+  });
 
   // Connect
   els.connectBtn.addEventListener('click', connectClick);
+}
+
+function renderSavedColors() {
+  const container = els.swatches;
+  if (!container) return;
+  container.innerHTML = '';
+  container.classList.toggle('editing', colorEditMode);
+  els.editColorsBtn.classList.toggle('hidden', savedColors.length === 0);
+  els.editColorsBtn.textContent = colorEditMode ? 'Done' : 'Edit';
+  els.savedHint.classList.toggle('hidden', savedColors.length > 0);
+  for (const hex of savedColors) {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'swatch' + (state.activeSwatch === hex ? ' selected' : '');
+    b.style.background = hex;
+    b.title = colorEditMode ? `Remove ${hex}` : hex;
+    b.setAttribute('aria-label', colorEditMode ? `Remove ${hex}` : `Color ${hex}`);
+    const badge = document.createElement('span');
+    badge.className = 'remove-badge';
+    badge.textContent = '×';
+    b.appendChild(badge);
+    b.addEventListener('click', () => {
+      if (colorEditMode) removeSavedColor(hex);
+      else applySavedColor(hex);
+    });
+    container.appendChild(b);
+  }
 }
 
 function updateSelected(buttons, activeId) {
@@ -755,7 +905,7 @@ function render() {
   els.statusPill.textContent = status === 'connected' ? 'Connected'
     : status === 'connecting' ? 'Connecting…'
       : status === 'unsupported' ? 'Unsupported'
-        : 'Not connected';
+        : 'Tap to connect';
   if (status === 'unsupported') {
     els.connectBtn.disabled = true;
     els.connectBtn.textContent = 'Unsupported';
@@ -783,16 +933,18 @@ function render() {
   if (els.brightness && Number(els.brightness.value) !== bri) els.brightness.value = String(bri);
 
   // Color
-  if (els.colorPicker) {
-    const hex = hsvToHex(state.pickerHue, state.pickerSat, 1);
-    if (els.colorPicker.value !== hex) els.colorPicker.value = hex;
-  }
+  const hex = state.pickerHex;
+  if (els.colorPicker && els.colorPicker.value !== hex) els.colorPicker.value = hex;
+  if (els.colorHex) els.colorHex.textContent = hex;
   if (els.colorLabel) {
     els.colorLabel.textContent = state.activeSwatch || 'Custom';
   }
-  for (const [id, b] of swatchButtons) {
-    b.classList.toggle('selected', state.activeSwatch === id);
+  const alreadySaved = savedColors.includes(hex);
+  if (els.saveColorBtn) {
+    els.saveColorBtn.disabled = alreadySaved || savedColors.length >= MAX_SAVED_COLORS;
+    els.saveColorBtn.textContent = alreadySaved ? 'Saved ✓' : '＋ Save color';
   }
+  renderSavedColors();
 
   // Effects tabs
   for (const tab of els.tabs.querySelectorAll('.tab')) {
@@ -825,7 +977,8 @@ function render() {
 function boot() {
   for (const id of [
     'statusPill', 'connectBtn', 'banner', 'powerCard', 'powerTitle', 'powerSub', 'powerSwitch',
-    'brightness', 'brightnessValue', 'colorPicker', 'colorLabel', 'swatches', 'tabs',
+    'brightness', 'brightnessValue', 'colorPicker', 'colorLabel', 'saveColorBtn', 'colorHex',
+    'editColorsBtn', 'savedHint', 'swatches', 'tabs',
     'panelScenarios', 'panelNative', 'panelLive', 'gridScenarios', 'gridNative', 'gridLive',
     'speedControl', 'speedValue', 'speed', 'effectCaption', 'log', 'swState',
   ]) {
@@ -838,12 +991,15 @@ function boot() {
   els.brightness.value = String(Math.round(state.brightness));
   els.speed.value = String(Math.round(state.speed));
 
-  if (!('bluetooth' in navigator)) {
-    state.status = 'unsupported';
-    showBanner('Web Bluetooth is not available in this browser. Open this page in Chrome on Android (or Bluefy on iPhone).');
-  }
   render();
   log('Lights PWA ready');
+  setupAutoConnect();
+
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible' && device && state.status !== 'connected' && !connecting) {
+      connectDevice();
+    }
+  });
 
   if ('serviceWorker' in navigator) {
     navigator.serviceWorker.register('./sw.js').then(() => navigator.serviceWorker.ready).then(() => {

@@ -180,6 +180,32 @@ body {
 
 /* Color */
 .color-row { display: flex; align-items: center; gap: 12px; }
+.color-actions { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.btn-save {
+  min-height: 38px;
+  padding: 8px 12px;
+  background: rgba(79, 216, 255, 0.16);
+  border-color: rgba(79, 216, 255, 0.45);
+  color: #a9efff;
+}
+.btn-save:disabled { opacity: 0.55; }
+.saved-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin: 12px 0 8px;
+}
+.link-btn {
+  appearance: none;
+  border: none;
+  background: none;
+  color: var(--accent);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  padding: 3px 4px;
+  min-height: 28px;
+}
 .color-picker {
   width: 42px;
   height: 42px;
@@ -200,16 +226,36 @@ body {
   background: none;
   cursor: pointer;
 }
-.swatches { display: flex; flex-wrap: wrap; gap: 8px; flex: 1; }
+.swatches { display: flex; flex-wrap: wrap; gap: 10px; }
 .swatch {
-  width: 30px;
-  height: 30px;
+  width: 34px;
+  height: 34px;
   border-radius: 50%;
   border: 2px solid transparent;
   padding: 0;
   box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.14);
+  position: relative;
+  flex-shrink: 0;
 }
 .swatch.selected { border-color: #fff; box-shadow: 0 0 0 2px rgba(79, 216, 255, 0.65); }
+.swatch .remove-badge {
+  display: none;
+  position: absolute;
+  top: -5px;
+  right: -5px;
+  width: 17px;
+  height: 17px;
+  border-radius: 50%;
+  background: #ff5c5c;
+  color: #fff;
+  font-size: 12px;
+  line-height: 17px;
+  text-align: center;
+  font-weight: 700;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.5);
+}
+.swatches.editing .swatch .remove-badge { display: block; }
+.swatches.editing .swatch { opacity: 0.9; }
 
 /* Effects */
 .effects-head { flex-wrap: wrap; margin-bottom: 12px; }

@@ -56,11 +56,20 @@
         <span class="muted small" id="colorLabel">Custom</span>
       </div>
       <div class="color-row">
-        <label class="color-picker" title="Custom color">
-          <input id="colorPicker" type="color" value="#ff0000" aria-label="Custom color">
+        <label class="color-picker" title="Pick a color">
+          <input id="colorPicker" type="color" value="#ff0000" aria-label="Pick a color">
         </label>
-        <div id="swatches" class="swatches"></div>
+        <div class="color-actions">
+          <button id="saveColorBtn" class="btn btn-save" type="button">＋ Save color</button>
+          <span id="colorHex" class="muted small">#ff0000</span>
+        </div>
       </div>
+      <div class="saved-head">
+        <span class="muted small">Saved colors</span>
+        <button id="editColorsBtn" class="link-btn hidden" type="button">Edit</button>
+      </div>
+      <div id="swatches" class="swatches"></div>
+      <p id="savedHint" class="caption">Pick a color and tap Save color to keep it here.</p>
     </section>
 
     <section class="card">

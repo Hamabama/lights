@@ -61,9 +61,16 @@ requires a real app bundle launched with `open`, not a bare executable).
 ## Android PWA — `web/`
 
 `web/` is a static Web Bluetooth PWA (no build step, no backend) that ports the
-GUI to the phone: power, brightness, color picker/swatches, 6 scenarios, 12
-native `E1 01` animations and the 8 software Live FX animations (the same
-`E1 04` base + `E1 0D` point-paint algorithm at 20 fps).
+GUI to the phone: power, brightness, a color picker with **saved custom colors**
+(tap *Save color*, *Edit* to remove; stored in `localStorage` as `lights.colors`),
+6 scenarios, 12 native `E1 01` animations and the 8 software Live FX animations
+(the same `E1 04` base + `E1 0D` point-paint algorithm at 20 fps).
+
+- **Auto-connect:** on launch the PWA silently reconnects to the lights this
+  origin was already allowed to use (`navigator.bluetooth.getDevices()`), and
+  otherwise arms a one-tap connect: the first tap anywhere opens Chrome's device
+  chooser filtered to `IOTBT3FA` / service `FFFF`. It also reconnects on
+  `gattserverdisconnected` and when the app returns to the foreground.
 
 - **Live URL:** <https://hamabama.github.io/lights/>
 - **Install:** open the URL in **Chrome on Android** once, tap the menu →
